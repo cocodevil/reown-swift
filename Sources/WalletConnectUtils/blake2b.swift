@@ -138,13 +138,59 @@ public struct BLAKE2b: Sendable {
         key: K? = Optional<Data>.none,
         digestLength: Int = BLAKE2b.defaultDigestLength,
         salt: S? = Optional<Data>.none
-    ) throws {
-        try self.initialize(
-            digestLength: digestLength,
-            key: key,
-            salt: salt,
-            personal: Optional<Data>.none
-        )
+    ) {
+        let tempState = State()
+        let personal = Optional<Data>.none
+        guard
+            digestLength != 0 && digestLength <= Self.defaultDigestLength
+        else {
+            self.state = tempState
+            return
+        }
+        guard key?.count ?? 0 <= Constants.KEYBYTES else {
+            self.state = tempState
+            return
+        }
+        guard salt?.count ?? Constants.SALTBYTES == Constants.SALTBYTES else {
+            self.state = tempState
+            return
+        }
+        guard
+            personal?.count ?? Constants.PERSONALBYTES == Constants.SALTBYTES
+        else {
+            self.state = tempState
+            return
+        }
+
+        var ctx = State()
+        ctx.digestLength = digestLength
+        var parameterBlock = Self.parameterBlock
+        parameterBlock[0] = UInt8(digestLength)
+        if let key {
+            parameterBlock[1] = UInt8(key.count)
+        }
+        parameterBlock[2] = 1 // fanout
+        parameterBlock[3] = 1 // depth
+        if let salt {
+            parameterBlock[32..<(32 + salt.count)] = ArraySlice(salt)
+        }
+        if let personal {
+            parameterBlock[48..<(48 + personal.count)] = ArraySlice(personal)
+        }
+
+        // init hash state
+        for i in 0..<8 {
+            ctx.h[i] = Self.iv[i] ^
+                load64(parameterBlock, i: i * MemoryLayout<UInt64>.size)
+        }
+
+        self.state = ctx
+
+        // key hash, if needed
+        if let key, !key.isEmpty {
+            self.update(data: key)
+            self.state.c = Constants.BLOCKBYTES
+        }
     }
 
     @inlinable
@@ -227,60 +273,60 @@ public struct BLAKE2b: Sendable {
         }
     }
 
-    @inlinable
-    mutating func initialize<K: DataProtocol, S: DataProtocol, P: DataProtocol>(
-        digestLength: Int,
-        key: K?,
-        salt: S?,
-        personal: P?
-    ) throws {
-        guard
-            digestLength != 0 && digestLength <= Self.defaultDigestLength
-        else {
-            throw BLAKE2Error.incorrectParameterSize
-        }
-        guard key?.count ?? 0 <= Constants.KEYBYTES else {
-            throw BLAKE2Error.incorrectKeySize
-        }
-        guard salt?.count ?? Constants.SALTBYTES == Constants.SALTBYTES else {
-            throw BLAKE2Error.incorrectParameterSize
-        }
-        guard
-            personal?.count ?? Constants.PERSONALBYTES == Constants.SALTBYTES
-        else {
-            throw BLAKE2Error.incorrectParameterSize
-        }
-
-        var ctx = State()
-        ctx.digestLength = digestLength
-        var parameterBlock = Self.parameterBlock
-        parameterBlock[0] = UInt8(digestLength)
-        if let key {
-            parameterBlock[1] = UInt8(key.count)
-        }
-        parameterBlock[2] = 1 // fanout
-        parameterBlock[3] = 1 // depth
-        if let salt {
-            parameterBlock[32..<(32 + salt.count)] = ArraySlice(salt)
-        }
-        if let personal {
-            parameterBlock[48..<(48 + personal.count)] = ArraySlice(personal)
-        }
-
-        // init hash state
-        for i in 0..<8 {
-            ctx.h[i] = Self.iv[i] ^
-                load64(parameterBlock, i: i * MemoryLayout<UInt64>.size)
-        }
-
-        self.state = ctx
-
-        // key hash, if needed
-        if let key, !key.isEmpty {
-            self.update(data: key)
-            self.state.c = Constants.BLOCKBYTES
-        }
-    }
+//    @inlinable
+//    mutating func initialize<K: DataProtocol, S: DataProtocol, P: DataProtocol>(
+//        digestLength: Int,
+//        key: K?,
+//        salt: S?,
+//        personal: P?
+//    ) throws {
+//        guard
+//            digestLength != 0 && digestLength <= Self.defaultDigestLength
+//        else {
+//            throw BLAKE2Error.incorrectParameterSize
+//        }
+//        guard key?.count ?? 0 <= Constants.KEYBYTES else {
+//            throw BLAKE2Error.incorrectKeySize
+//        }
+//        guard salt?.count ?? Constants.SALTBYTES == Constants.SALTBYTES else {
+//            throw BLAKE2Error.incorrectParameterSize
+//        }
+//        guard
+//            personal?.count ?? Constants.PERSONALBYTES == Constants.SALTBYTES
+//        else {
+//            throw BLAKE2Error.incorrectParameterSize
+//        }
+//
+//        var ctx = State()
+//        ctx.digestLength = digestLength
+//        var parameterBlock = Self.parameterBlock
+//        parameterBlock[0] = UInt8(digestLength)
+//        if let key {
+//            parameterBlock[1] = UInt8(key.count)
+//        }
+//        parameterBlock[2] = 1 // fanout
+//        parameterBlock[3] = 1 // depth
+//        if let salt {
+//            parameterBlock[32..<(32 + salt.count)] = ArraySlice(salt)
+//        }
+//        if let personal {
+//            parameterBlock[48..<(48 + personal.count)] = ArraySlice(personal)
+//        }
+//
+//        // init hash state
+//        for i in 0..<8 {
+//            ctx.h[i] = Self.iv[i] ^
+//                load64(parameterBlock, i: i * MemoryLayout<UInt64>.size)
+//        }
+//
+//        self.state = ctx
+//
+//        // key hash, if needed
+//        if let key, !key.isEmpty {
+//            self.update(data: key)
+//            self.state.c = Constants.BLOCKBYTES
+//        }
+//    }
 
     /// Incrementally updates the hash function with the contents of the
     /// buffer.
