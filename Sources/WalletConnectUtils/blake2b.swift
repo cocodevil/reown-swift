@@ -42,8 +42,7 @@ public struct BLAKE2b: Sendable {
         static let PERSONALBYTES = 16
     }
 
-    @usableFromInline
-    struct State: Sendable {
+    public struct State: Sendable {
         @usableFromInline
         var buf: [UInt8]
         @usableFromInline
@@ -137,9 +136,10 @@ public struct BLAKE2b: Sendable {
     public init<K: DataProtocol, S: DataProtocol>(
         key: K? = Optional<Data>.none,
         digestLength: Int = BLAKE2b.defaultDigestLength,
-        salt: S? = Optional<Data>.none
+        salt: S? = Optional<Data>.none,
+        state: State? = nil
     ) {
-        let tempState = State()
+        let tempState = state ?? State()
         let personal = Optional<Data>.none
         guard
             digestLength != 0 && digestLength <= Self.defaultDigestLength
